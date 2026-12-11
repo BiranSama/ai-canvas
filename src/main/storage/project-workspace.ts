@@ -90,33 +90,34 @@ export class ProjectWorkspace {
   static async open(directory: string, options: ProjectWorkspaceOptions = {}): Promise<OpenProjectResult> {
     const absoluteDirectory = resolve(directory)
     const repository = new ProjectRepository(join(absoluteDirectory, PROJECT_DATABASE), options.idFactory)
-    const now = options.now?.() ?? new Date().toISOString()
-    const metadata = await repository.getProject()
-    if (metadata.schemaVersion > SCENE_SCHEMA_VERSION) {
-      await repository.close()
-      throw new Error(`Project scene version ${metadata.schemaVersion} is newer than supported version ${SCENE_SCHEMA_VERSION}.`)
-    }
-    const recovered = await repository.markSessionStarted(now)
-    if (metadata.projectPath !== absoluteDirectory) await repository.updateProjectPath(absoluteDirectory, now)
-    let loaded: Awaited<ReturnType<ProjectRepository['loadLatestValidScene']>>
+    // Closed on every failure, not only an unreadable Scene: a handle left open
+    // keeps the project file locked on Windows after the open has been refused.
     try {
-      loaded = await repository.loadLatestValidScene()
+      const now = options.now?.() ?? new Date().toISOString()
+      const metadata = await repository.getProject()
+      if (metadata.schemaVersion > SCENE_SCHEMA_VERSION) {
+        throw new Error(`Project scene version ${metadata.schemaVersion} is newer than supported version ${SCENE_SCHEMA_VERSION}.`)
+      }
+      const recovered = await repository.markSessionStarted(now)
+      if (metadata.projectPath !== absoluteDirectory) await repository.updateProjectPath(absoluteDirectory, now)
+      const loaded = await repository.loadLatestValidScene()
+      const history = await repository.loadSceneHistory(loaded.snapshotId)
+      const workspace = new ProjectWorkspace(
+        absoluteDirectory,
+        { ...metadata, projectPath: absoluteDirectory, lastOpenedAt: now, cleanShutdown: false },
+        repository,
+        options
+      )
+      return {
+        workspace,
+        scene: loaded.scene,
+        history,
+        recovered,
+        recoveredFromOlderSnapshot: !loaded.latestSnapshotWasValid
+      }
     } catch (error) {
-      await repository.close()
+      await repository.close().catch(() => undefined)
       throw error
-    }
-    const workspace = new ProjectWorkspace(
-      absoluteDirectory,
-      { ...metadata, projectPath: absoluteDirectory, lastOpenedAt: now, cleanShutdown: false },
-      repository,
-      options
-    )
-    return {
-      workspace,
-      scene: loaded.scene,
-      history: await repository.loadSceneHistory(loaded.snapshotId),
-      recovered,
-      recoveredFromOlderSnapshot: !loaded.latestSnapshotWasValid
     }
   }
 
