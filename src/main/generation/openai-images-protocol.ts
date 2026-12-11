@@ -105,7 +105,8 @@ export class OpenAiImagesProtocol {
         : {
             model: request.model,
             prompt: familyPrompt(request),
-            n: request.count,
+            // The Images API defaults to one; some compatible relays reject n even when it is 1.
+            ...(request.count === 1 ? {} : { n: request.count }),
             size: outputSize(request),
             ...responseFormatField(request.model),
             ...transparentFields(request)
@@ -156,7 +157,7 @@ export class OpenAiImagesProtocol {
       fields: {
         model: input.request.model,
         prompt: familyPrompt(input.request),
-        n: String(input.request.count),
+        ...(input.request.count === 1 ? {} : { n: String(input.request.count) }),
         size: outputSize(input.request),
         ...responseFormatField(input.request.model),
         ...transparentFields(input.request)

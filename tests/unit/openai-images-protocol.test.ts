@@ -62,7 +62,8 @@ describe('OpenAI Images compatible protocol without external calls', () => {
       mask: null
     })
     expect(reference.url).toBe('https://images.example.test/v1/images/edits')
-    expect(reference.fields).toMatchObject({ model: 'studio-image', n: '1', size: '1024x1280' })
+    expect(reference.fields).toMatchObject({ model: 'studio-image', size: '1024x1280' })
+    expect(reference.fields).not.toHaveProperty('n')
     expect(reference.files.map((file) => file.field)).toEqual(['image[]'])
 
     const edit: EditRequest = {
@@ -78,6 +79,24 @@ describe('OpenAI Images compatible protocol without external calls', () => {
       mask: { name: 'mask.png', mimeType: 'image/png', bytes: Buffer.from('mask') }
     })
     expect(builtEdit.files.map((file) => file.field)).toEqual(['image[]', 'mask'])
+    expect(builtEdit.fields).not.toHaveProperty('n')
+  })
+
+  it.each(['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'])('omits n completely for a single %s image on RollDek', (model) => {
+    const relay = new OpenAiImagesProtocol({ baseUrl: 'https://rolldek.com/v1', allowedModels: [model] })
+    const single = { ...generationRequest, model, count: 1, aspectWidth: 1, aspectHeight: 1, outputWidth: 1024, outputHeight: 1024 }
+    const json = relay.buildGenerationRequest(single)
+    expect(json.url).toBe('https://rolldek.com/v1/images/generations')
+    expect(json.body).toMatchObject({ model, size: '1024x1024' })
+    expect(json.body).not.toHaveProperty('n')
+    const edit = relay.buildEditRequest({ request: single, images: [{ name: 'reference.png', mimeType: 'image/png', bytes: Buffer.from('fixture') }], mask: null })
+    expect(edit.url).toBe('https://rolldek.com/v1/images/edits')
+    expect(edit.fields).not.toHaveProperty('n')
+  })
+
+  it('retains explicit count for standard multi-image multipart requests', () => {
+    const edit = protocol.buildEditRequest({ request: generationRequest, images: [{ name: 'reference.png', mimeType: 'image/png', bytes: Buffer.from('fixture') }], mask: null })
+    expect(edit.fields.n).toBe('2')
   })
 
   it('rejects URL-only output instead of following an unapproved destination', () => {
