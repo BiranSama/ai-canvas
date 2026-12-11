@@ -81,7 +81,9 @@ it('makes text-only and all canvas modes match actual Main prompt packages and o
   const textJob = await complete(h.runtime, text.value)
   expect(text.preview.thumbnails).toEqual([])
   expect(textJob.request.parameters.promptPackage).toBeUndefined()
-  expect(h.calls[0]).toMatchObject({ url: 'https://reference.example.test/v1/images/generations', fields: { model: 'reference-model', size: '256x320', n: 1 }, files: [] })
+  expect(h.calls[0]).toMatchObject({ url: 'https://reference.example.test/v1/images/generations', fields: { model: 'reference-model', size: '256x320' }, files: [] })
+  expect(h.calls[0]!.fields).not.toHaveProperty('n')
+  expect(textJob.request.count).toBe(1)
   expect(String(h.calls[0]!.fields.prompt)).not.toContain('NIGHT VEIL')
   const scene = h.runtime.getWorkspaceBootstrap().scene
   for (const mode of ['structure', 'visual', 'hybrid'] as const) {
@@ -242,7 +244,8 @@ it('rejects unsupported hybrid instead of dropping the bitmap and uses honest qu
   const single = await request(h.runtime, { kind: 'text' }, 'hybrid', 'configured-final')
   await expect(h.runtime.enqueueProfile({ ...single.value, draft: { ...single.value.draft, quantity: 2 } })).rejects.toMatchObject({ code: 'PROFILE_QUANTITY_EXCEEDED' })
   await complete(h.runtime, single.value)
-  expect(h.calls.at(-1)!.fields).toMatchObject({ model: 'reference-model', n: 1, size: '256x320' })
+  expect(h.calls.at(-1)!.fields).toMatchObject({ model: 'reference-model', size: '256x320' })
+  expect(h.calls.at(-1)!.fields).not.toHaveProperty('n')
   await h.runtime.setProviderConfig({ ...configuration, defaultModel: 'second-model' })
   const scaled = await request(h.runtime, { kind: 'canvas', sceneRevision: h.runtime.getWorkspaceBootstrap().scene.revision }, 'structure')
   const wide = await complete(h.runtime, { ...scaled.value, draft: { ...scaled.value.draft, quantity: 3, aspect: { width: 16, height: 9 } }, outputWidth: 512, outputHeight: 288 })
