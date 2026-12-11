@@ -776,48 +776,44 @@ function createBackupPath(databasePath: string, fromVersion: number): string {
 export function runMigrations(databasePath: string): MigrationResult {
   const existed = existsSync(databasePath) && statSync(databasePath).size > 0
   const database = new Database(databasePath)
-  database.pragma('foreign_keys = ON')
-  const fromVersion = readCurrentVersion(database)
-
-  if (fromVersion > LATEST_DATABASE_VERSION) {
-    database.close()
-    throw new Error(`Project database version ${fromVersion} is newer than supported version ${LATEST_DATABASE_VERSION}.`)
-  }
-
-  const pending = migrations.filter((migration) => migration.version > fromVersion)
-  if (pending.length === 0) {
-    database.close()
-    return { fromVersion, toVersion: fromVersion, backupPath: null }
-  }
-
-  let backupPath: string | null = null
-  if (existed) {
-    backupPath = createBackupPath(databasePath, fromVersion)
-    copyFileSync(databasePath, backupPath)
-  }
-
-  const migrate = database.transaction(() => {
-    database.exec(`
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        version INTEGER PRIMARY KEY NOT NULL,
-        applied_at TEXT NOT NULL
-      );
-    `)
-    for (const migration of pending) {
-      migration.up(database)
-      database
-        .prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)')
-        .run(migration.version, new Date().toISOString())
-    }
-  })
-
+  // Closed on every path: a throw while reading the version or copying the backup
+  // must not leave the handle open, which would lock the file on Windows.
   try {
+    database.pragma('foreign_keys = ON')
+    const fromVersion = readCurrentVersion(database)
+
+    if (fromVersion > LATEST_DATABASE_VERSION) {
+      throw new Error(`Project database version ${fromVersion} is newer than supported version ${LATEST_DATABASE_VERSION}.`)
+    }
+
+    const pending = migrations.filter((migration) => migration.version > fromVersion)
+    if (pending.length === 0) return { fromVersion, toVersion: fromVersion, backupPath: null }
+
+    let backupPath: string | null = null
+    if (existed) {
+      backupPath = createBackupPath(databasePath, fromVersion)
+      copyFileSync(databasePath, backupPath)
+    }
+
+    const migrate = database.transaction(() => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+      `)
+      for (const migration of pending) {
+        migration.up(database)
+        database
+          .prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)')
+          .run(migration.version, new Date().toISOString())
+      }
+    })
+
     migrate()
     database.pragma('journal_mode = WAL')
-    database.close()
     return { fromVersion, toVersion: LATEST_DATABASE_VERSION, backupPath }
-  } catch (error) {
+  } finally {
     database.close()
-    throw error
   }
 }

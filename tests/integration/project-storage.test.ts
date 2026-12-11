@@ -32,6 +32,26 @@ function idFactory(): () => string {
 }
 
 describe('project storage', () => {
+  it('releases the database after a failed migration version check', async () => {
+    const root = await makeRoot()
+    const databasePath = join(root, 'project.db')
+    const broken = new Database(databasePath)
+    broken.exec('CREATE TABLE schema_migrations(missing_version INTEGER)')
+    broken.close()
+
+    expect(() => runMigrations(databasePath)).toThrow(/no such column: version/)
+    await unlink(databasePath)
+  })
+
+  it('releases the database if project metadata is missing', async () => {
+    const root = await makeRoot()
+    const databasePath = join(root, 'project.db')
+    runMigrations(databasePath)
+
+    await expect(ProjectWorkspace.open(root)).rejects.toThrow('Project metadata is missing.')
+    await unlink(databasePath)
+  })
+
   it('migrates an existing database transactionally and preserves a backup', async () => {
     const root = await makeRoot()
     const databasePath = join(root, 'project.db')
