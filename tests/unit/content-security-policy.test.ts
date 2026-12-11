@@ -18,6 +18,14 @@ describe('renderer content security policy', () => {
     }
   })
 
+  it('opens WebSockets only for the Vite development server', () => {
+    for (const rendererUrl of [undefined, '']) {
+      const policy = rendererContentSecurityPolicy(rendererUrl)
+      expect(policy).toContain("connect-src 'self'")
+      expect(policy).not.toMatch(/\bwss?:/)
+    }
+  })
+
   it('lets WebAssembly compile for the object selection model, and nothing else evaluate', () => {
     const policy = rendererContentSecurityPolicy(undefined)
     expect(policy).toContain("'wasm-unsafe-eval'")
